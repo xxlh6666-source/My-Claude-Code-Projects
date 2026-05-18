@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>番茄钟</title>
+<style>
+  /* CSS 自定义属性，统一管理颜色主题，切换模式时只需改 --active-color */
+  :root {
+    --work-color: #e85d5d;
+    --break-color: #4caf87;
+    --bg: #1a1a2e;
+    --surface: #16213e;
+    --surface2: #0f3460;
+    --text: #eaeaea;
+    --text-dim: #888;
+    --radius: 12px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 32px 16px;
+    gap: 24px;
+  }
+
+  h1 {
+    font-size: 1.1rem;
+    font-weight: 500;
+    letter-spacing: 0.15em;
+    color: var(--text-dim);
+    text-transform: uppercase;
+  }
+
+  /* ── 模式切换标签页 ──────────────────────────────── */
+  .mode-tabs {
+    display: flex;
+    background: var(--surface);
+    border-radius: 8px;
+    padding: 4px;
+    gap: 4px;
+  }
+  .mode-tab {
+    padding: 6px 20px;
+    border-radius: 6px;
+    border: none;
+    background: transparent;
+    color: var(--text-dim);
+    cursor: pointer;
+    font-size: 0.875rem;
+    transition: all 0.2s;
+  }
+  .mode-tab.active {
+    background: var(--active-color, var(--work-color));
+    color: #fff;
+    font-weight: 600;
+  }
+
+  /* ── SVG 环形计时器 ──────────────────────────────── */
+  .timer-wrap {
+    position: relative;
+    width: 240px;
+    height: 240px;
+  }
+  /* SVG 默认从 3 点钟方向起始，旋转 -90° 使进度从 12 点钟方向开始 */
+  .timer-wrap svg {
+    transform: rotate(-90deg);
+    width: 100%;
+    height: 100%;
+  }
+  .ring-bg {
+    fill: none;
+    stroke: var(--surface2);
+    stroke-width: 10;
+  }
+  .ring-progress {
+    fill: none;
+    stroke: var(--active-color, var(--work-color));
+    stroke-width: 10;
+    stroke-linecap: round;
+    transition: stroke-dashoffset 1s linear, stroke 0.4s;
+  }
+  .timer-center {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+  }
+  .timer-display {
+    font-size: 3rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums; /* 防止数字宽度变化导致布局抖动 */
+    letter-spacing: 0.05em;
+  }
+  .timer-label {
+    font-size: 0.75rem;
+    color: var(--text-dim);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+
+  /* ── 操作按钮 ────────────────────────────────────── */
+  .controls {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+  }
+  .btn {
+    border: none;
+    border-radius: var(--radius);
+    cursor: pointer;
+    font-size: 0.9rem;
+    font-weight: 600;
+    transition: opacity 0.15s, transform 0.1s;
+  }
+  .btn:active { transform: scale(0.96); }
+  .btn-primary {
+    background: var(--active-color, var(--work-color));
+    color: #fff;
+    padding: 12px 40px;
+    font-size: 1rem;
+  }
+  .btn-icon {
+    background: var(--surface);
+    color: var(--text-dim);
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.1rem;
+  }
+  .btn:hover { opacity: 0.85; }
+
+  /* ── 今日番茄进度点（每 4 个一轮）────────────────── */
+  .sessions {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .session-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--surface2);
+    transition: background 0.3s;
+  }
+  .session-dot.done {
+    background: var(--work-color);
+  }
+
+  /* ── 设置面板 ────────────────────────────────────── */
+  .settings-toggle {
+    background: none;
+    border: none;
+    color: var(--text-dim);
+    cursor: pointer;
+    font-size: 0.8rem;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 8px;
+    border-radius: 6px;
+    transition: color 0.2s;
+  }
+  .settings-toggle:hover { color: var(--text); }
+  .settings-panel {
+    background: var(--surface);
+    border-radius: var(--radius);
+    padding: 16px 20px;
+    width: 100%;
+    max-width: 360px;
+    display: none;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .settings-panel.open { display: flex; }
+  .setting-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .setting-row label {
+    font-size: 0.875rem;
+    color: var(--text-dim);
+  }
+  .setting-row input[type=range] {
+    flex: 1;
+    accent-color: var(--work-color);
+  }
+  .setting-row span {
+    font-size: 0.875rem;
+    min-width: 36px;
+    text-align: right;
+  }
+  .setting-row input[type=checkbox] {
+    width: 16px;
+    height: 16px;
+    accent-color: var(--work-color);
+    cursor: pointer;
+  }
+
+  /* ── 今日记录列表 ────────────────────────────────── */
+  .log-section {
+    width: 100%;
+    max-width: 360px;
+  }
+  .log-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 10px;
+  }
+  .log-header h2 {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--text-dim);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+  .btn-clear {
+    background: none;
+    border: none;
+    color: var(--text-dim);
+    font-size: 0.75rem;
+    cursor: pointer;
+    padding: 2px 6px;
+    border-radius: 4px;
+  }
+  .btn-clear:hover { color: var(--work-color); }
+  .log-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 200px;
+    overflow-y: auto;
+  }
+  .log-empty {
+    color: var(--text-dim);
+    font-size: 0.8rem;
+    text-align: center;
+    padding: 20px;
+  }
+  .log-item {
+    background: var(--surface);
+    border-radius: 8px;
+    padding: 8px 14px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 0.85rem;
+    animation: slideIn 0.25s ease;
+  }
+  .log-item .log-time { color: var(--text-dim); font-size: 0.75rem; }
+  .log-item .log-badge {
+    background: var(--work-color);
+    color: #fff;
+    font-size: 0.7rem;
+    padding: 2px 7px;
+    border-radius: 20px;
+    font-weight: 600;
+  }
+
+  @keyframes slideIn {
+    from { opacity: 0; transform: translateY(-6px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  .divider {
+    width: 100%;
+    max-width: 360px;
+    height: 1px;
+    background: var(--surface2);
+  }
+</style>
+</head>
+<body>
+
+<h1>🍅 番茄钟</h1>
+
+<div class="mode-tabs">
+  <button class="mode-tab active" id="tabWork" onclick="switchMode('work')">专注</button>
+  <button class="mode-tab"        id="tabBreak" onclick="switchMode('break')">休息</button>
+</div>
+
+<!-- stroke-dasharray = 圆周长(2πr≈678.6)，通过改变 stroke-dashoffset 控制进度弧长 -->
+<div class="timer-wrap">
+  <svg viewBox="0 0 240 240">
+    <circle class="ring-bg" cx="120" cy="120" r="108"/>
+    <circle class="ring-progress" id="ring" cx="120" cy="120" r="108"
+            stroke-dasharray="678.6" stroke-dashoffset="0"/>
+  </svg>
+  <div class="timer-center">
+    <div class="timer-display" id="display">25:00</div>
+    <div class="timer-label"   id="modeLabel">专注时间</div>
+  </div>
+</div>
+
+<div class="sessions" id="sessionDots"></div>
+
+<div class="controls">
+  <button class="btn btn-icon" title="重置" onclick="resetTimer()">↺</button>
+  <button class="btn btn-primary" id="startBtn" onclick="toggleTimer()">开始</button>
+  <button class="btn btn-icon" title="设置" onclick="toggleSettings()">⚙</button>
+</div>
+
+<button class="settings-toggle" onclick="toggleSettings()">
+  <span id="settingsArrow">▶</span> 自定义时长 &amp; 设置
+</button>
+
+<div class="settings-panel" id="settingsPanel">
+  <div class="setting-row">
+    <label>专注时长</label>
+    <input type="range" id="workRange" min="1" max="60" value="25"
+           oninput="onWorkRange(this.value)">
+    <span id="workVal">25 分</span>
+  </div>
+  <div class="setting-row">
+    <label>休息时长</label>
+    <input type="range" id="breakRange" min="1" max="30" value="5"
+           oninput="onBreakRange(this.value)">
+    <span id="breakVal">5 分</span>
+  </div>
+  <div class="setting-row">
+    <label>声音提醒</label>
+    <input type="checkbox" id="soundCheck" checked>
+  </div>
+  <div class="setting-row">
+    <label>完成后自动切换</label>
+    <input type="checkbox" id="autoCheck">
+  </div>
+</div>
+
+<div class="divider"></div>
+
+<div class="log-section">
+  <div class="log-header">
+    <h2>今日记录</h2>
+    <button class="btn-clear" onclick="clearLog()">清空</button>
+  </div>
+  <div class="log-list" id="logList">
+    <div class="log-empty" id="logEmpty">还没有完成的番茄 🍅</div>
+  </div>
+</div>
+
+<script>
+// 圆周长 = 2πr，strokeDashoffset 从 0（满弧）变化到 CIRC（空弧）
+const CIRC = 2 * Math.PI * 108;
+
+// 缓存高频访问的 DOM 元素，避免 updateDisplay 每秒重复查询
+const elDisplay    = document.getElementById('display');
+const elRing       = document.getElementById('ring');
+const startBtn     = document.getElementById('startBtn');
+const elWorkRange  = document.getElementById('workRange');
+const elBreakRange = document.getElementById('breakRange');
+const elSound      = document.getElementById('soundCheck');
+const elAuto       = document.getElementById('autoCheck');
+
+let state = {
+  mode: 'work',
+  running: false,
+  remaining: 25 * 60,
+  sessions: 0,
+  workMin: 25,
+  breakMin: 5,
+};
+
+let ticker = null;
+let ctx = null; // AudioContext，必须在用户手势中创建，见 startTimer
+
+// 当前阶段总秒数（派生值，无需存储在 state 中）
+function totalSecs() {
+  return (state.mode === 'work' ? state.workMin : state.breakMin) * 60;
+}
+
+// ── 音效 ─────────────────────────────────────────────
+// Web Audio API 合成正弦波，无需音频文件
+// 调用方须保证 ctx 已创建（由 startTimer 负责）
+function beep(freq = 880, dur = 0.18, vol = 0.4) {
+  if (!elSound.checked) return;
+  const osc  = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.frequency.value = freq;
+  osc.type = 'sine';
+  gain.gain.setValueAtTime(vol, ctx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
+  osc.start(ctx.currentTime);
+  osc.stop(ctx.currentTime + dur);
+}
+
+// 三声上升音阶（660 → 880 → 1100 Hz），间隔 220ms
+function chime() {
+  beep(660, 0.2);
+  setTimeout(() => beep(880, 0.2), 220);
+  setTimeout(() => beep(1100, 0.35), 440);
+}
+
+// ── UI 辅助函数 ───────────────────────────────────────
+function setActiveColor(color) {
+  document.documentElement.style.setProperty('--active-color', color);
+}
+
+function fmt(secs) {
+  const m = Math.floor(secs / 60).toString().padStart(2, '0');
+  const s = (secs % 60).toString().padStart(2, '0');
+  return `${m}:${s}`;
+}
+
+function updateDisplay() {
+  const time = fmt(state.remaining);
+  elDisplay.textContent = time;
+  document.title = `${time} · ${state.mode === 'work' ? '专注' : '休息'}`;
+  elRing.style.strokeDashoffset = CIRC * (1 - state.remaining / totalSecs());
+}
+
+function updateDots() {
+  const wrap = document.getElementById('sessionDots');
+  wrap.innerHTML = '';
+  for (let i = 0; i < 4; i++) {
+    const d = document.createElement('div');
+    d.className = 'session-dot' + (i < (state.sessions % 4) ? ' done' : '');
+    wrap.appendChild(d);
+  }
+}
+
+function updateModeUI() {
+  const isWork = state.mode === 'work';
+  setActiveColor(isWork ? 'var(--work-color)' : 'var(--break-color)');
+  document.getElementById('modeLabel').textContent = isWork ? '专注时间' : '休息一下';
+  document.getElementById('tabWork').classList.toggle('active', isWork);
+  document.getElementById('tabBreak').classList.toggle('active', !isWork);
+}
+
+// ── 核心计时逻辑 ──────────────────────────────────────
+function toggleTimer() {
+  state.running ? pauseTimer() : startTimer();
+}
+
+function startTimer() {
+  // AudioContext 必须在用户手势中初始化，浏览器策略限制
+  if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+  state.running = true;
+  startBtn.textContent = '暂停';
+  ticker = setInterval(tick, 1000);
+}
+
+function stopTimer() {
+  clearInterval(ticker);
+  state.running = false;
+}
+
+function pauseTimer() {
+  stopTimer();
+  startBtn.textContent = '继续';
+}
+
+function resetTimer() {
+  stopTimer();
+  state.remaining = totalSecs();
+  startBtn.textContent = '开始';
+  updateDisplay();
+}
+
+function tick() {
+  state.remaining--;
+  updateDisplay();
+  if (state.remaining <= 0) onComplete();
+}
+
+function onComplete() {
+  stopTimer();
+  chime();
+  if (state.mode === 'work') {
+    state.sessions++;
+    addLog();
+    updateDots();
+  }
+  startBtn.textContent = '开始';
+  if (elAuto.checked) {
+    setTimeout(() => switchMode(state.mode === 'work' ? 'break' : 'work'), 1200);
+  }
+}
+
+// ── 模式切换 ──────────────────────────────────────────
+function switchMode(mode) {
+  stopTimer();
+  state.mode = mode;
+  state.remaining = totalSecs();
+  startBtn.textContent = '开始';
+  updateModeUI();
+  updateDisplay();
+}
+
+// ── 设置面板 ──────────────────────────────────────────
+function toggleSettings() {
+  const panel = document.getElementById('settingsPanel');
+  const arrow = document.getElementById('settingsArrow');
+  const open  = panel.classList.toggle('open');
+  arrow.textContent = open ? '▼' : '▶';
+}
+
+function onDurationRange(v, modeKey, labelId) {
+  state[modeKey] = +v;
+  document.getElementById(labelId).textContent = v + ' 分';
+  if (state.mode === modeKey.replace('Min', '') && !state.running) {
+    state.remaining = totalSecs();
+    updateDisplay();
+  }
+}
+function onWorkRange(v)  { onDurationRange(v, 'workMin',  'workVal');  }
+function onBreakRange(v) { onDurationRange(v, 'breakMin', 'breakVal'); }
+
+// ── 今日记录（localStorage 持久化）──────────────────
+const LOG_KEY = 'pomodoro_log';
+
+function loadLog() {
+  try { return JSON.parse(localStorage.getItem(LOG_KEY)) || []; }
+  catch { return []; }
+}
+
+function saveLog(list) {
+  localStorage.setItem(LOG_KEY, JSON.stringify(list));
+}
+
+function addLog() {
+  const list = loadLog();
+  list.unshift({ time: new Date().toLocaleTimeString('zh-CN', {hour:'2-digit', minute:'2-digit'}), min: state.workMin });
+  saveLog(list);
+  renderLog(list);
+}
+
+function clearLog() {
+  localStorage.removeItem(LOG_KEY);
+  renderLog([]);
+}
+
+function renderLog(list) {
+  const wrap  = document.getElementById('logList');
+  const empty = document.getElementById('logEmpty');
+  if (!list.length) {
+    wrap.innerHTML = '';
+    wrap.appendChild(empty);
+    return;
+  }
+  wrap.innerHTML = list.map(e =>
+    `<div class="log-item">
+      <span>专注 ${e.min} 分钟</span>
+      <span class="log-time">${e.time}</span>
+      <span class="log-badge">完成</span>
+    </div>`
+  ).join('');
+}
+
+// ── 初始化 ────────────────────────────────────────────
+(function init() {
+  const saved = JSON.parse(localStorage.getItem('pomodoro_settings') || '{}');
+
+  function restoreDuration(key, rangeEl, valId) {
+    if (!saved[key]) return;
+    state[key] = saved[key];
+    rangeEl.value = saved[key];
+    document.getElementById(valId).textContent = saved[key] + ' 分';
+  }
+
+  restoreDuration('workMin',  elWorkRange,  'workVal');
+  restoreDuration('breakMin', elBreakRange, 'breakVal');
+  if (saved.sound === false) elSound.checked = false;
+  if (saved.auto) elAuto.checked = true;
+
+  state.remaining = totalSecs();
+  updateDisplay();
+  updateDots();
+  updateModeUI();
+  renderLog(loadLog());
+
+  [elWorkRange, elBreakRange, elSound, elAuto].forEach(el => {
+    el.addEventListener('change', () => {
+      localStorage.setItem('pomodoro_settings', JSON.stringify({
+        workMin:  +elWorkRange.value,
+        breakMin: +elBreakRange.value,
+        sound: elSound.checked,
+        auto:  elAuto.checked,
+      }));
+    });
+  });
+})();
+</script>
+</body>
+</html>
